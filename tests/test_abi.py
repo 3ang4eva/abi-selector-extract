@@ -2,6 +2,7 @@
 
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -60,6 +61,22 @@ class SignatureTest(unittest.TestCase):
         }
         self.assertEqual(signature(entry), "batch((address,uint256)[])")
 
+    def test_nested_tuple(self):
+        entry = {
+            "type": "event",
+            "name": "Filled",
+            "inputs": [
+                {
+                    "type": "tuple",
+                    "components": [
+                        {"type": "address"},
+                        {"type": "tuple", "components": [{"type": "uint256"}, {"type": "bytes32"}]},
+                    ],
+                }
+            ],
+        }
+        self.assertEqual(signature(entry), "Filled((address,(uint256,bytes32)))")
+
 
 class LoadTest(unittest.TestCase):
     def test_reads_wrapped_document(self):
@@ -105,3 +122,17 @@ class CliTest(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             code = main(["/nonexistent/token.abi.json", "--selectors"])
         self.assertEqual(code, 1)
+
+    def test_cache_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            abi_path = Path(tmp) / "token.abi.json"
+            abi_path.write_text(json.dumps(ERC20), encoding="utf-8")
+            db_path = Path(tmp) / "selectors.db"
+            for _ in range(2):
+                with redirect_stdout(io.StringIO()):
+                    code = main([str(abi_path), "--selectors", "--events", "--cache", str(db_path)])
+                self.assertEqual(code, 0)
+            with sqlite3.connect(db_path) as connection:
+                rows = connection.execute("SELECT kind, signature, value FROM entries ORDER BY kind, signature").fetchall()
+            self.assertEqual(len(rows), 3)
+            self.assertIn(("selector", "transfer(address,uint256)", "0xa9059cbb"), rows)
