@@ -41,7 +41,8 @@ lives in `abiextract/keccak.py` instead of being taken from the stdlib.
 | `--json` | emit a JSON object keyed by `selectors` and `events` |
 | `--cache PATH` | mirror the results into a sqlite database |
 
-Exit codes: `0` success, `1` unreadable or malformed ABI, `2` argument error.
+Exit codes: `0` success, `1` unreadable ABI or failed cache write, `2`
+argument error from argparse.
 
 ## Output format
 
@@ -54,8 +55,16 @@ signature. JSON mode keeps the same order:
 }
 ```
 
-With `--cache`, rows land in `entries(kind, signature, value)` and are written
-with `INSERT OR REPLACE`, so repeated runs over one ABI stay idempotent.
+## Cache schema
+
+`--cache selectors.db` creates one table and rewrites it in place:
+
+```
+entries(kind TEXT, signature TEXT, value TEXT, PRIMARY KEY (kind, signature))
+```
+
+`kind` is `selector` or `event`, so repeated runs over the same ABI stay
+idempotent and a stale row is replaced rather than duplicated.
 
 ## Project layout
 
